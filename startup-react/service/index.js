@@ -1,6 +1,8 @@
 const cookieParser = require('cookie-parser');
 const bcrypt = require('bcryptjs');
 const express = require('express');
+const http = require('http');
+const { WebSocketServer } = require('ws');
 const uuid = require('uuid');
 const path = require('path');
 require('dotenv').config({ path: path.join(__dirname, '.env') });
@@ -715,6 +717,39 @@ function setAuthCookie(res, authToken) {
   });
 }
 
-app.listen(port, () => {
+const server = http.createServer(app);
+const webSocketServer = new WebSocketServer({ noServer: true });
+
+// Authenticate upgrades with the same httpOnly token cookie used by the API.
+server.on('upgrade', async (request, socket, head) => {
+  if (request.url !== '/ws') {
+    socket.destroy();
+    return;
+  }
+
+  const tokenCookie = request.headers.cookie
+    ?.split(';')
+    .map((cookie) => cookie.trim())
+    .find((cookie) => cookie.startsWith(`${authCookieName}=`));
+  const token = tokenCookie && decodeURIComponent(tokenCookie.slice(authCookieName.length + 1));
+  const user = token ? await findUser('token', token).catch(() => null) : null;
+
+  if (!user) {
+    socket.write('HTTP/1.1 401 Unauthorized\r\n\r\n');
+    socket.destroy();
+    return;
+  }
+
+  webSocketServer.handleUpgrade(request, socket, head, (webSocket) => {
+    webSocket.userId = user.id;
+    webSocketServer.emit('connection', webSocket, request);
+  });
+});
+
+webSocketServer.on('connection', (webSocket) => {
+  webSocket.send(JSON.stringify({ type: 'connected' }));
+});
+
+server.listen(port, () => {
   console.log(`Listening on port ${port}`);
 });
