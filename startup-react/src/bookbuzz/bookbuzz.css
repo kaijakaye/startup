@@ -1,4 +1,9 @@
 /* Overall figure */
+.bookbuzz-activity {
+  width: min(100%, 1200px);
+  text-align: center;
+}
+
 .stick-figure {
   position: relative;
   width: 90px;

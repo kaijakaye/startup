@@ -176,7 +176,7 @@ export function BookBuzz({ userName }) {
         </section>
       )}
 
-      <section>
+      <section className="bookbuzz-activity">
         <h2>Friends Activity</h2>
         {friends.length === 0 && <p>You haven’t added any friends yet.</p>}
         {friends.length > 0 && activity.length === 0 && (
