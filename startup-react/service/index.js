@@ -445,6 +445,7 @@ apiRouter.post('/books', verifyAuth, asyncHandler(async (req, res) => {
     pagesRead: 0,
     totalPages: totalPages ?? 0,
     rating: null,
+    updatedAt: new Date().toISOString(),
   };
 
   await addBookForUser(req.user.id, book);
@@ -482,12 +483,15 @@ apiRouter.patch('/books/:id', verifyAuth, asyncHandler(async (req, res) => {
   }
 
   if (shelf !== undefined) updates.shelf = shelf;
+  updates.updatedAt = new Date().toISOString();
 
   const updatedBook = await updateBookForUser(req.user.id, req.params.id, updates);
 
   if (!updatedBook) {
     return res.status(404).send({ msg: 'Book not found' });
   }
+
+  await notifyFriendsOfBookUpdate(req.user, updatedBook);
 
   res.send(updatedBook);
 }));
@@ -719,6 +723,24 @@ function setAuthCookie(res, authToken) {
 
 const server = http.createServer(app);
 const webSocketServer = new WebSocketServer({ noServer: true });
+
+async function notifyFriendsOfBookUpdate(user, book) {
+  const requests = await getAcceptedFriendRequestsForUser(user.id);
+  const friendIds = requests.map((request) =>
+    request.requesterId === user.id ? request.recipientId : request.requesterId
+  );
+  const event = JSON.stringify({
+    type: 'friend-activity-updated',
+    username: user.username,
+    book: { id: book.id, title: book.title, shelf: book.shelf, pagesRead: book.pagesRead, updatedAt: book.updatedAt },
+  });
+
+  for (const client of webSocketServer.clients) {
+    if (client.readyState === 1 && friendIds.includes(client.userId)) {
+      client.send(event);
+    }
+  }
+}
 
 // Authenticate upgrades with the same httpOnly token cookie used by the API.
 server.on('upgrade', async (request, socket, head) => {

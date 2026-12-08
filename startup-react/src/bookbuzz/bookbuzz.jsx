@@ -9,6 +9,8 @@ import {
 } from '../socialData';
 import './bookbuzz.css';
 
+const ACTIVITY_MAX_AGE_MS = 30 * 24 * 60 * 60 * 1000;
+
 function StickFigure({ color }) {
   return (
     <div className={`stick-figure stick-figure--${color}`} aria-hidden="true">
@@ -43,7 +45,12 @@ export function BookBuzz({ userName }) {
       const books = await listBooksForUser(friend.username);
 
       return books
-        .filter(book => ['reading', 'finished'].includes(shelfType(book.shelf)))
+        .filter(book => {
+          const updatedAt = Date.parse(book.updatedAt);
+          const recentlyUpdated = Number.isFinite(updatedAt)
+            && Date.now() - updatedAt <= ACTIVITY_MAX_AGE_MS;
+          return recentlyUpdated && ['reading', 'finished'].includes(shelfType(book.shelf));
+        })
         .map(book => ({
           friend,
           book,
@@ -80,6 +87,15 @@ export function BookBuzz({ userName }) {
       if (!active) return;
     }
 
+    socket.addEventListener('message', (event) => {
+      try {
+        const update = JSON.parse(event.data);
+        if (update.type === 'friend-activity-updated') load();
+      } catch (error) {
+        console.error('Could not read live activity update.', error);
+      }
+    });
+
     load();
     window.addEventListener('shelflife:social-changed', load);
     window.addEventListener('shelflife:books-changed', load);
@@ -96,7 +112,6 @@ export function BookBuzz({ userName }) {
 
   async function handleSendRequest(event) {
     event.preventDefault();
-    const result = await sendFriendRequest(userName, friendName);
     try {
       await sendFriendRequest(userName, friendName);
       setMessage(`Friend request sent to ${friendName.trim()}.`);
@@ -105,8 +120,6 @@ export function BookBuzz({ userName }) {
     } catch (error) {
       setMessage(error.message || 'Could not send the friend request.');
     }
-    setFriendName('');
-    await refresh();
   }
 
   async function handleRequestResponse(requestId, accepted) {
@@ -167,7 +180,7 @@ export function BookBuzz({ userName }) {
         <h2>Friends Activity</h2>
         {friends.length === 0 && <p>You haven’t added any friends yet.</p>}
         {friends.length > 0 && activity.length === 0 && (
-          <p>Your friends haven’t added current or finished books yet.</p>
+          <p>Your friends haven’t updated any current or finished books in the last 30 days.</p>
         )}
 
         <div className="columns">
