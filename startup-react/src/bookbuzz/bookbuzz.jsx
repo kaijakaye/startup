@@ -29,6 +29,7 @@ export function BookBuzz({ userName }) {
   const [requests, setRequests] = useState([]);
   const [activity, setActivity] = useState([]);
   const [message, setMessage] = useState('');
+  const [socketStatus, setSocketStatus] = useState('Connecting…');
 
   async function refresh() {
     if (!userName) return;
@@ -57,6 +58,22 @@ export function BookBuzz({ userName }) {
 
   useEffect(() => {
     let active = true;
+    if (!userName) {
+      setSocketStatus('Sign in to connect');
+      return undefined;
+    }
+
+    const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+    const socket = new WebSocket(`${protocol}//${window.location.host}/ws`);
+    socket.addEventListener('open', () => {
+      if (active) setSocketStatus('Connected');
+    });
+    socket.addEventListener('close', () => {
+      if (active) setSocketStatus('Disconnected');
+    });
+    socket.addEventListener('error', () => {
+      if (active) setSocketStatus('Connection error');
+    });
 
     async function load() {
       await refresh();
@@ -70,6 +87,7 @@ export function BookBuzz({ userName }) {
 
     return () => {
       active = false;
+      socket.close();
       window.removeEventListener('shelflife:social-changed', load);
       window.removeEventListener('shelflife:books-changed', load);
       window.removeEventListener('storage', load);
@@ -104,6 +122,7 @@ export function BookBuzz({ userName }) {
     <main>
       <h2>Book Buzz</h2>
       <p>See what your friends are reading.</p>
+      <p role="status">Live updates: {socketStatus}</p>
 
       <section className="column">
         <h3>Add a friend</h3>
